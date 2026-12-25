@@ -10,7 +10,8 @@ const STAGES = ["Casting", "Meenakari", "Jadai", "Setting", "Fitting"];
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { data: karigars } = useProdKarigars();
+  // Include inactive karigars: metal they still hold counts as silver held.
+  const { data: karigars } = useProdKarigars(true);
   const { data: jobCards } = useJobCards();
 
   const rows = jobCards ?? [];

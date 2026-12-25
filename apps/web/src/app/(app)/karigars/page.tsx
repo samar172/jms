@@ -54,13 +54,15 @@ function defaultRateLabel(k: ProdKarigar): string | null {
 
 export default function KarigarLedgerPage() {
   const perms = usePermissions();
-  const { data: karigars, mutate: mutateKarigars } = useProdKarigars();
+  // true = include inactive karigars, so their ledger/balance stays reachable here.
+  const { data: karigars, mutate: mutateKarigars } = useProdKarigars(true);
   const { data: ledger, mutate: mutateLedger } = useLedger();
   const { data: labourLedger } = useLabourLedger();
   const { data: settings } = useProdSettings();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [spec, setSpec] = useState("all");
+  const [showInactive, setShowInactive] = useState(false);
   const [showBulk, setShowBulk] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
   const [karigarForm, setKarigarForm] = useState<null | { mode: "new" | "edit"; k?: ProdKarigar }>(null);
@@ -78,7 +80,10 @@ export default function KarigarLedgerPage() {
   const [receiptEdit, setReceiptEdit] = useState<null | { id: string; initial: { purityId: string; weight: number; label: string; wastagePercent: number; date: string } }>(null);
 
   if (!karigars || !ledger || !settings) return <div className="text-slate-400 p-4 text-sm">Loading…</div>;
-  const active = karigars.find((k) => k.id === selectedId) ?? karigars[0];
+  // Inactive karigars are hidden from the list unless "Show inactive" is on.
+  const inactiveCount = karigars.filter((k) => !k.isActive).length;
+  const visibleKarigars = karigars.filter((k) => showInactive || k.isActive);
+  const active = visibleKarigars.find((k) => k.id === selectedId) ?? visibleKarigars[0];
   const entries = active ? ledger[active.name] ?? [] : [];
   const labourEntries = active ? labourLedger?.[active.name] ?? [] : [];
   const closing = entries.length ? entries[entries.length - 1].balance : 0;
@@ -155,10 +160,30 @@ export default function KarigarLedgerPage() {
     else return;
     refreshLedger();
   }
+  // Totals cover inactive karigars too — metal they still hold is still out there.
   const totalOutstanding = karigars.reduce((s, k) => s + Math.max(0, k.balance), 0);
   const totalLabour = karigars.reduce((s, k) => s + k.labourEarned, 0);
 
-  const filtered = karigars.filter((k) => {
+  // Mark a karigar inactive (or bring them back). Inactive = not offered when
+  // assigning work on a job card; ledger, history and balance are untouched.
+  async function setKarigarActive(k: ProdKarigar, makeActive: boolean) {
+    if (!makeActive) {
+      const notes: string[] = [];
+      if (Math.abs(k.balance) > 0.05) notes.push(`${k.name} still has ${k.balance > 0 ? `${gm(k.balance)} outstanding` : `${gm(Math.abs(k.balance))} in credit`} on the ledger.`);
+      if (k.holding.length) notes.push(`${k.name} is holding material on ${k.holding.length} job card line${k.holding.length > 1 ? "s" : ""} right now.`);
+      const msg = `Mark ${k.name} inactive?\n\nThey will no longer show up when assigning work on job cards. Their ledger and history stay available under "Show inactive".`
+        + (notes.length ? `\n\n⚠ ${notes.join("\n⚠ ")}` : "");
+      if (!confirm(msg)) return;
+    }
+    try {
+      await updateKarigar(k.id, { isActive: makeActive });
+      refreshLedger();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not update the karigar.");
+    }
+  }
+
+  const filtered = visibleKarigars.filter((k) => {
     if (spec !== "all" && k.specialization !== spec) return false;
     if (query.trim() && !k.name.toLowerCase().includes(query.toLowerCase())) return false;
     return true;
@@ -167,7 +192,7 @@ export default function KarigarLedgerPage() {
   return (
     <div className="flex flex-col">
       <div className="grid grid-cols-3 gap-3 mb-4">
-        <Stat label="Karigars (कारीगर)" value={String(karigars.length)} />
+        <Stat label="Karigars (कारीगर)" value={String(karigars.length - inactiveCount)} />
         <Stat label="Silver outstanding (बकाया)" value={gm(totalOutstanding)} tone="amber" />
         <Stat label="Total labour paid (मज़दूरी)" value={money(totalLabour)} />
       </div>
@@ -185,14 +210,23 @@ export default function KarigarLedgerPage() {
                 <button key={s} onClick={() => setSpec(s)} className={`h-6 px-2 rounded text-[10px] border ${spec === s ? "bg-blue-800 text-white border-blue-800" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>{s === "all" ? "All" : s}</button>
               ))}
             </div>
+            {inactiveCount > 0 && (
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
+                <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
+                Show inactive ({inactiveCount})
+              </label>
+            )}
           </div>
           <div className="max-h-[560px] overflow-y-auto">
             {filtered.map((k) => {
               const bal = k.balance;
               const rl = defaultRateLabel(k);
               return (
-                <button key={k.id} onClick={() => setSelectedId(k.id)} className={`w-full text-left px-3 py-2.5 border-b border-slate-100 ${active?.id === k.id ? "bg-blue-50 border-l-2 border-l-blue-800" : "hover:bg-slate-50"}`}>
-                  <div className="text-[12px] font-medium text-slate-900">{k.name}</div>
+                <button key={k.id} onClick={() => setSelectedId(k.id)} className={`w-full text-left px-3 py-2.5 border-b border-slate-100 ${k.isActive ? "" : "opacity-60"} ${active?.id === k.id ? "bg-blue-50 border-l-2 border-l-blue-800" : "hover:bg-slate-50"}`}>
+                  <div className="text-[12px] font-medium text-slate-900">
+                    {k.name}
+                    {!k.isActive && <span className="ml-1.5 align-middle rounded bg-slate-200 text-slate-600 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide">Inactive</span>}
+                  </div>
                   <div className="text-[10px] text-slate-500">{k.specialization}{rl ? ` · ${rl}` : ""}</div>
                   <div className={`text-[11px] mono mt-0.5 ${(ledger[k.name] ?? []).length === 0 ? "text-slate-400" : bal > 0.05 ? "text-amber-700" : bal < -0.05 ? "text-blue-700" : "text-emerald-700"}`}>
                     {(ledger[k.name] ?? []).length === 0 ? "No transactions yet" : bal > 0.05 ? `${gm(bal)} outstanding` : bal < -0.05 ? `${gm(Math.abs(bal))} in credit` : "Fully settled"}
@@ -210,8 +244,14 @@ export default function KarigarLedgerPage() {
               <div>
                 <h1 className="text-[16px] font-semibold text-slate-900 flex items-center gap-2">
                   {active.name} — {active.specialization}
+                  {!active.isActive && <span className="rounded bg-slate-200 text-slate-600 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide">Inactive</span>}
                   {perms.can("karigars", "UPDATE") && (
                     <button onClick={() => setKarigarForm({ mode: "edit", k: active })} className="text-[11px] text-blue-700 hover:underline font-normal">Edit</button>
+                  )}
+                  {perms.can("karigars", "UPDATE") && (
+                    active.isActive
+                      ? <button onClick={() => setKarigarActive(active, false)} className="text-[11px] text-rose-600 hover:underline font-normal">Mark inactive</button>
+                      : <button onClick={() => setKarigarActive(active, true)} className="text-[11px] text-emerald-700 hover:underline font-normal">Reactivate</button>
                   )}
                 </h1>
                 <p className="text-[11px] text-slate-500 mt-0.5">{active.contact ? `${active.contact} · ` : ""}Running pure-silver-equivalent account · labour earned {money(active.labourEarned)}</p>
@@ -385,8 +425,8 @@ export default function KarigarLedgerPage() {
         )}
         {!active && (
           <div className="flex-1 bg-white border border-slate-200 rounded-md p-12 text-center">
-            <p className="text-[13px] text-slate-500">No karigars yet.</p>
-            {perms.can("karigars", "ADD") && (
+            <p className="text-[13px] text-slate-500">{inactiveCount > 0 ? `All ${inactiveCount} karigars are inactive. Tick “Show inactive” to see them.` : "No karigars yet."}</p>
+            {inactiveCount === 0 && perms.can("karigars", "ADD") && (
               <button onClick={() => setKarigarForm({ mode: "new" })} className="mt-3 h-8 px-4 rounded bg-blue-800 text-white text-[12px] font-medium hover:bg-blue-900">+ Add your first karigar</button>
             )}
           </div>

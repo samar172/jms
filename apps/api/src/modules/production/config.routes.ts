@@ -186,6 +186,9 @@ const karigarSchema = z.object({
   defaultFlatLabour: z.number().nullable().optional(),
   openingBalance: z.number().optional(),
   openingBalanceDate: z.coerce.date().optional(),
+  // Mark a karigar inactive (left / no longer working with us). Only honoured on
+  // PATCH — new karigars always start active. History and balance are untouched.
+  isActive: z.boolean().optional(),
 });
 router.post(
   "/karigars",
@@ -231,6 +234,7 @@ router.patch(
         ...(body.name != null ? { name: body.name } : {}),
         ...(body.specialization != null ? { specialization: body.specialization } : {}),
         ...(body.contact !== undefined ? { contactNumber: body.contact } : {}),
+        ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
         ...(body.defaultWastagePct !== undefined ? { defaultWastagePct: body.defaultWastagePct } : {}),
         ...(body.defaultRatePerGm !== undefined ? { defaultRatePerGm: body.defaultRatePerGm } : {}),
         ...(body.defaultFlatLabour !== undefined ? { defaultFlatLabour: body.defaultFlatLabour } : {}),

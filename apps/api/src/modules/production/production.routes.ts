@@ -261,9 +261,12 @@ router.get(
   "/karigars",
   requireAuth,
   requirePermission("karigars", "VIEW"),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    // Pickers (assign a karigar to a stage) want active karigars only; the ledger
+    // screen passes ?includeInactive=1 so inactive ones stay reachable there.
+    const includeInactive = req.query.includeInactive === "1";
     const [karigars, tiers, bulkRows, bulkReceiptRows, jobCards] = await Promise.all([
-      prisma.karigar.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
+      prisma.karigar.findMany({ where: includeInactive ? {} : { isActive: true }, orderBy: { name: "asc" } }),
       loadTiers(),
       prisma.bulkStockIssue.findMany({ include: { karigar: true, purity: true } }),
       prisma.bulkStockReceipt.findMany({ include: { karigar: true, purity: true } }),
@@ -292,6 +295,7 @@ router.get(
       karigars.map((k) => ({
         id: k.id,
         name: k.name,
+        isActive: k.isActive,
         specialization: k.specialization,
         contact: k.contactNumber,
         defaultWastagePct: k.defaultWastagePct == null ? null : Number(k.defaultWastagePct),

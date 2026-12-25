@@ -40,6 +40,7 @@ export default function ItemMasterPage() {
     [items],
   );
 
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = (items ?? []).filter((it) => {
     if (cat !== "all" && it.category !== cat) return false;
     if (purity !== "all" && it.targetPurity !== purity) return false;
@@ -48,13 +49,12 @@ export default function ItemMasterPage() {
     const created = localDate(it.createdAt);
     if (fromDate && created < fromDate) return false;
     if (toDate && created > toDate) return false;
-    if (query.trim()) {
-      const q = query.toLowerCase();
-      return (
-        it.name.toLowerCase().includes(q) ||
-        (it.serialNo ?? "").toLowerCase().includes(q) ||
-        (it.designCode ?? "").toLowerCase().includes(q)
-      );
+    // Keyword search: every word typed must appear somewhere on the item (name,
+    // serial, design code, category, notes, purity, series) — in any order.
+    if (words.length) {
+      const hay = [it.name, it.serialNo, it.designCode, it.category, it.notes, it.targetPurity, ...(it.series ?? [])]
+        .filter(Boolean).join(" ").toLowerCase();
+      return words.every((w) => hay.includes(w));
     }
     return true;
   });
@@ -87,8 +87,8 @@ export default function ItemMasterPage() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search name, serial or design code…"
-          className="h-8 w-64 px-2 rounded border border-slate-200 text-[12px] outline-none focus:border-blue-400"
+          placeholder="Search any keyword — name, code, category, notes…"
+          className="h-8 w-80 px-2 rounded border border-slate-200 text-[12px] outline-none focus:border-blue-400"
         />
         <select value={cat} onChange={(e) => setCat(e.target.value)} className="h-8 px-2 rounded border border-slate-200 text-[12px]">
           <option value="all">All categories</option>

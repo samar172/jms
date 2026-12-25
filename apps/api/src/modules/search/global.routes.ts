@@ -15,11 +15,32 @@ router.get(
     const q = z.string().min(1).parse(req.query.q);
     const insensitive = { contains: q, mode: "insensitive" as const };
 
+    // Items: every typed word must match somewhere on the item (name, serial,
+    // design code, notes, category…), in any order — so "kundan necklace",
+    // "necklace kundan" and "necklace SLV-0042" all find the right design.
+    const words = q.split(/\s+/).filter(Boolean).slice(0, 8);
+    if (words.length === 0) return res.json({ products: [], jobCards: [], karigars: [] });
+    const wordMatches = (w: string) => {
+      const c = { contains: w, mode: "insensitive" as const };
+      return {
+        OR: [
+          { serialNo: c },
+          { designName: c },
+          { designCode: c },
+          { legacyRef: c },
+          { description: c },
+          { category: { name: c } },
+          { subcategory: { name: c } },
+        ],
+      };
+    };
+
     const [products, jobCards, karigars] = await Promise.all([
       prisma.product.findMany({
-        where: { OR: [{ serialNo: insensitive }, { designName: insensitive }] },
+        where: { AND: words.map(wordMatches) },
         select: { id: true, serialNo: true, designName: true, status: true },
-        take: 5,
+        orderBy: { createdAt: "desc" },
+        take: 10,
       }),
       prisma.jobCard.findMany({
         where: { product: { OR: [{ serialNo: insensitive }, { designName: insensitive }] } },

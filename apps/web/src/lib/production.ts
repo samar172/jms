@@ -57,6 +57,7 @@ export interface ItemMaster {
 export interface ProdKarigar {
   id: string;
   name: string;
+  isActive: boolean;
   specialization: string | null;
   contact: string | null;
   defaultWastagePct: number | null;
@@ -117,7 +118,11 @@ export interface JobCardDetail {
 export const useProdSettings = () => useApi<ProdSettings>("/api/production/settings");
 export const useItemMasters = (archived = false) =>
   useApi<ItemMaster[]>(`/api/production/item-masters${archived ? "?archived=1" : ""}`);
-export const useProdKarigars = () => useApi<ProdKarigar[]>("/api/production/karigars");
+// Default = active karigars only (what the "assign to a stage" picker wants).
+// The ledger screen and dashboard pass true so inactive karigars — and the metal
+// they may still hold — stay visible there.
+export const useProdKarigars = (includeInactive = false) =>
+  useApi<ProdKarigar[]>(`/api/production/karigars${includeInactive ? "?includeInactive=1" : ""}`);
 export const useJobCards = () => useApi<JobCardListRow[]>("/api/production/job-cards");
 
 export interface DeletedJobCard {
